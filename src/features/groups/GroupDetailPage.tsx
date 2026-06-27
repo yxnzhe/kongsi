@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Settings, Trash2, LogOut, Edit, UserPlus, ArrowLeft } from 'lucide-react'
+import { Settings, Trash2, LogOut, Edit, UserPlus, ArrowLeft, Link2, Copy, Check, RefreshCw, X } from 'lucide-react'
 import { Avatar, Tabs, Button, Modal, Input, DropdownMenu, DropdownItem, EmptyState, ListSkeleton } from '@/components/ui'
 import { groupService } from '@/services'
 import { useAuthStore } from '@/stores'
@@ -19,7 +19,9 @@ export function GroupDetailPage() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('expenses')
   const [showInvite, setShowInvite] = useState(false)
+  const [inviteTab, setInviteTab] = useState<'link' | 'email'>('link')
   const [inviteEmail, setInviteEmail] = useState('')
+  const [copied, setCopied] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
@@ -68,6 +70,27 @@ export function GroupDetailPage() {
       setShowEdit(false)
     },
   })
+
+  const generateLinkMutation = useMutation({
+    mutationFn: () => groupService.generateInviteLink(groupId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['group', groupId] }),
+  })
+
+  const revokeLinkMutation = useMutation({
+    mutationFn: () => groupService.revokeInviteLink(groupId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['group', groupId] }),
+  })
+
+  const inviteLink = group?.invite_token
+    ? `${window.location.origin}/invite/${group.invite_token}`
+    : null
+
+  const copyLink = async () => {
+    if (!inviteLink) return
+    await navigator.clipboard.writeText(inviteLink)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
 
   const isOwner = members.find((m) => m.user_id === user?.id)?.role === 'owner'
   const isAdmin = members.find((m) => m.user_id === user?.id)?.role === 'admin'
@@ -153,21 +176,94 @@ export function GroupDetailPage() {
       {activeTab === 'activity' && <ActivityFeed groupId={groupId!} />}
 
       {/* Invite Modal */}
-      <Modal isOpen={showInvite} onClose={() => setShowInvite(false)} title="Invite Member">
-        <form onSubmit={(e) => { e.preventDefault(); inviteMutation.mutate() }} className="space-y-4">
-          <Input
-            id="invite-email"
-            label="Email Address"
-            type="email"
-            placeholder="colleague@example.com"
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-          />
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="outline" onClick={() => setShowInvite(false)}>Cancel</Button>
-            <Button type="submit" isLoading={inviteMutation.isPending} disabled={!inviteEmail}>Send Invite</Button>
+      <Modal isOpen={showInvite} onClose={() => setShowInvite(false)} title="Invite to Group">
+        {/* Tab switcher */}
+        <div className="mb-5 flex rounded-lg border border-gray-200 p-1 text-sm">
+          <button
+            className={`flex-1 rounded-md py-1.5 font-medium transition-colors ${inviteTab === 'link' ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-700'}`}
+            onClick={() => setInviteTab('link')}
+          >
+            <Link2 className="mr-1.5 inline h-3.5 w-3.5" />
+            Invite Link
+          </button>
+          <button
+            className={`flex-1 rounded-md py-1.5 font-medium transition-colors ${inviteTab === 'email' ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-700'}`}
+            onClick={() => setInviteTab('email')}
+          >
+            <UserPlus className="mr-1.5 inline h-3.5 w-3.5" />
+            Email Invite
+          </button>
+        </div>
+
+        {inviteTab === 'link' ? (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-500">
+              Anyone with this link can register and join the group directly.
+            </p>
+            {inviteLink ? (
+              <>
+                <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                  <span className="flex-1 truncate text-sm text-gray-700">{inviteLink}</span>
+                  <button
+                    onClick={copyLink}
+                    className="shrink-0 rounded-md p-1.5 text-gray-400 hover:bg-gray-200 hover:text-gray-600"
+                    title="Copy link"
+                  >
+                    {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <Button className="flex-1" onClick={copyLink}>
+                    {copied ? <><Check className="mr-1.5 h-4 w-4" />Copied!</> : <><Copy className="mr-1.5 h-4 w-4" />Copy Link</>}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => generateLinkMutation.mutate()}
+                    isLoading={generateLinkMutation.isPending}
+                    title="Generate new link (invalidates current)"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => revokeLinkMutation.mutate()}
+                    isLoading={revokeLinkMutation.isPending}
+                    title="Revoke link"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                <p className="text-xs text-gray-400">
+                  Use the refresh button to generate a new link and invalidate the current one.
+                </p>
+              </>
+            ) : (
+              <Button
+                className="w-full"
+                onClick={() => generateLinkMutation.mutate()}
+                isLoading={generateLinkMutation.isPending}
+              >
+                <Link2 className="mr-1.5 h-4 w-4" />
+                Generate Invite Link
+              </Button>
+            )}
           </div>
-        </form>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); inviteMutation.mutate() }} className="space-y-4">
+            <Input
+              id="invite-email"
+              label="Email Address"
+              type="email"
+              placeholder="colleague@example.com"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+            />
+            <div className="flex justify-end gap-3">
+              <Button type="button" variant="outline" onClick={() => setShowInvite(false)}>Cancel</Button>
+              <Button type="submit" isLoading={inviteMutation.isPending} disabled={!inviteEmail}>Send Invite</Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Edit Modal */}

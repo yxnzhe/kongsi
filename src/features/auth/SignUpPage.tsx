@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod/v4'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button, Input } from '@/components/ui'
 import { authService } from '@/services'
 
@@ -19,6 +19,8 @@ const signUpSchema = z.object({
 type SignUpForm = z.infer<typeof signUpSchema>
 
 export function SignUpPage() {
+  const [searchParams] = useSearchParams()
+  const redirect = searchParams.get('redirect') || '/'
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<SignUpForm>({
@@ -41,11 +43,15 @@ export function SignUpPage() {
         <div className="w-full max-w-sm text-center">
           <h1 className="text-2xl font-bold text-gray-900">Check your email</h1>
           <p className="mt-2 text-sm text-gray-600">
-            We've sent a verification link to your email address. Please verify your email to continue.
+            We've sent a verification link to your email address. Please verify your email, then{' '}
+            <Link
+              to={`/sign-in?redirect=${encodeURIComponent(redirect)}`}
+              className="font-medium text-gray-900 hover:underline"
+            >
+              sign in
+            </Link>{' '}
+            to continue.
           </p>
-          <Link to="/sign-in" className="mt-6 inline-block text-sm font-medium text-gray-900 hover:underline">
-            Back to sign in
-          </Link>
         </div>
       </div>
     )

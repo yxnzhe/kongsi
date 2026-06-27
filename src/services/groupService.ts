@@ -190,4 +190,71 @@ export const groupService = {
     if (error) throw error
     return data as GroupMember[]
   },
+
+  async generateInviteLink(groupId: string): Promise<string> {
+    const token = crypto.randomUUID()
+    const { error } = await supabase
+      .from('groups')
+      .update({ invite_token: token })
+      .eq('id', groupId)
+    if (error) throw error
+    return token
+  },
+
+  async revokeInviteLink(groupId: string): Promise<void> {
+    const { error } = await supabase
+      .from('groups')
+      .update({ invite_token: null })
+      .eq('id', groupId)
+    if (error) throw error
+  },
+
+  async getGroupByInviteToken(token: string): Promise<Group | null> {
+    const { data, error } = await supabase
+      .from('groups')
+      .select('*')
+      .eq('invite_token', token)
+      .single()
+    if (error) return null
+    return data as Group
+  },
+
+  async joinViaInviteToken(groupId: string, userId: string): Promise<void> {
+    // Check if already a member
+    const { data: existing } = await supabase
+      .from('group_members')
+      .select('id, invitation_status')
+      .eq('group_id', groupId)
+      .eq('user_id', userId)
+      .single()
+
+    if (existing) {
+      if (existing.invitation_status !== 'accepted') {
+        // Update existing pending/declined invite to accepted
+        const { error } = await supabase
+          .from('group_members')
+          .update({ invitation_status: 'accepted', joined_at: new Date().toISOString() })
+          .eq('id', existing.id)
+        if (error) throw error
+      }
+      return
+    }
+
+    // Insert new member
+    const { error } = await supabase.from('group_members').insert({
+      group_id: groupId,
+      user_id: userId,
+      role: 'member',
+      invitation_status: 'accepted',
+      joined_at: new Date().toISOString(),
+    })
+    if (error) throw error
+
+    await supabase.from('activity_logs').insert({
+      group_id: groupId,
+      user_id: userId,
+      action: 'joined via invite link',
+      entity_type: 'member',
+    })
+  },
 }

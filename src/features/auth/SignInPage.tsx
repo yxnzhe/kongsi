@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod/v4'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Input } from '@/components/ui'
 import { authService } from '@/services'
 
@@ -15,6 +15,8 @@ type SignInForm = z.infer<typeof signInSchema>
 
 export function SignInPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const redirect = searchParams.get('redirect') || '/'
   const [error, setError] = useState('')
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<SignInForm>({
     resolver: zodResolver(signInSchema),
@@ -24,7 +26,7 @@ export function SignInPage() {
     try {
       setError('')
       await authService.signIn(data.email, data.password)
-      navigate('/', { replace: true })
+      navigate(redirect, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to sign in')
     }

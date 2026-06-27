@@ -14,6 +14,7 @@ const GroupDetailPage = lazy(() => import('@/features/groups/GroupDetailPage').t
 const RecentActivityPage = lazy(() => import('@/features/activity/RecentActivityPage').then((m) => ({ default: m.RecentActivityPage })))
 const NotificationsPage = lazy(() => import('@/features/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const InvitePage = lazy(() => import('@/features/groups/InvitePage').then((m) => ({ default: m.InvitePage })))
 const NotFoundPage = lazy(() => import('@/components/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 
 function PageLoader() {
@@ -38,6 +39,7 @@ export const router = createBrowserRouter([
   { path: '/sign-up', element: withSuspense(SignUpPage) },
   { path: '/forgot-password', element: withSuspense(ForgotPasswordPage) },
   { path: '/reset-password', element: withSuspense(ResetPasswordPage) },
+  { path: '/invite/:token', element: withSuspense(InvitePage) },
 
   // Protected routes
   {

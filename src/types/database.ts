@@ -22,6 +22,7 @@ export interface Group {
   description: string | null
   avatar_url: string | null
   currency: string
+  invite_token: string | null
   created_by: string
   created_at: string
   updated_at: string
