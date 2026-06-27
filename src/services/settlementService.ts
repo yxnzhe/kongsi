@@ -15,7 +15,7 @@ export const settlementService = {
   async createPayment(input: CreatePaymentInput, userId: string): Promise<Payment> {
     const { data, error } = await supabase
       .from('payments')
-      .insert({ ...input, paid_by: userId })
+      .insert({ ...input, paid_by: userId, status: 'confirmed' })
       .select()
       .single()
     if (error) throw error
