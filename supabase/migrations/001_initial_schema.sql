@@ -17,6 +17,7 @@ DROP FUNCTION IF EXISTS handle_new_user() CASCADE;
 DROP FUNCTION IF EXISTS update_updated_at_column() CASCADE;
 DROP FUNCTION IF EXISTS get_user_group_ids() CASCADE;
 DROP FUNCTION IF EXISTS get_user_admin_group_ids() CASCADE;
+DROP FUNCTION IF EXISTS get_group_by_invite_token(UUID) CASCADE;
 
 -- ============================================================
 -- Tables
@@ -235,6 +236,17 @@ AS $$
   WHERE user_id = auth.uid() AND role IN ('owner', 'admin') AND invitation_status = 'accepted'
 $$;
 
+-- Used by the invite page to look up a group by token without exposing all groups
+CREATE OR REPLACE FUNCTION get_group_by_invite_token(token UUID)
+RETURNS SETOF groups
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public
+AS $$
+  SELECT * FROM public.groups WHERE invite_token = token LIMIT 1;
+$$;
+
 -- ============================================================
 -- Row Level Security
 -- ============================================================
@@ -273,7 +285,6 @@ CREATE POLICY "profiles_insert" ON profiles FOR INSERT WITH CHECK (id = auth.uid
 
 -- Groups policies
 CREATE POLICY "groups_select" ON groups FOR SELECT USING (
-  invite_token IS NOT NULL OR
   created_by = auth.uid() OR
   id IN (SELECT get_user_group_ids())
 );

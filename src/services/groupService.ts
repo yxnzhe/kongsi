@@ -211,12 +211,9 @@ export const groupService = {
 
   async getGroupByInviteToken(token: string): Promise<Group | null> {
     const { data, error } = await supabase
-      .from('groups')
-      .select('*')
-      .eq('invite_token', token)
-      .single()
-    if (error) return null
-    return data as Group
+      .rpc('get_group_by_invite_token', { token })
+    if (error || !data || data.length === 0) return null
+    return data[0] as Group
   },
 
   async joinViaInviteToken(groupId: string, userId: string): Promise<void> {
