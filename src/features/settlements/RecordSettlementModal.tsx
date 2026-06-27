@@ -80,7 +80,7 @@ export function RecordSettlementModal({ isOpen, onClose, groupId, group, members
         <Select id="paid_to" label="Paid To" options={memberOptions} placeholder="Select member" error={errors.paid_to?.message} {...register('paid_to')} />
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input id="amount" label="Amount" type="number" step="0.01" placeholder="0.00" error={errors.amount?.message} {...register('amount', { valueAsNumber: true })} />
+          <Input id="amount" label="Amount" type="number" step="0.01" placeholder="0.00" prefix={group.currency} error={errors.amount?.message} {...register('amount', { valueAsNumber: true })} />
           <Select id="method" label="Method" options={methodOptions} error={errors.method?.message} {...register('method')} />
         </div>
 

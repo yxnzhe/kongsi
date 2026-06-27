@@ -225,7 +225,7 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members, expe
       <form onSubmit={handleSubmit((data: ExpenseFormData) => saveMutation.mutateAsync(data))} className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input id="title" label="Title" placeholder="e.g. Dinner" error={errors.title?.message} {...register('title')} />
-          <Input id="amount" label="Amount" type="number" step="0.01" placeholder="0.00" error={errors.amount?.message} {...register('amount', { valueAsNumber: true })} />
+          <Input id="amount" label="Amount" type="number" step="0.01" placeholder="0.00" prefix={group.currency} error={errors.amount?.message} {...register('amount', { valueAsNumber: true })} />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
