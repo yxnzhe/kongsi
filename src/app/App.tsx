@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { router } from '@/routes'
 import { useAuth } from '@/hooks'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { SearchDialog } from '@/components/SearchDialog'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,7 +25,6 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <RouterProvider router={router} />
-          <SearchDialog />
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>
