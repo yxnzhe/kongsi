@@ -68,12 +68,28 @@ export const groupService = {
 
   async getMembers(groupId: string): Promise<GroupMember[]> {
     const { data, error } = await supabase
-      .from('group_members')
-      .select('*, profile:profiles(*)')
-      .eq('group_id', groupId)
-      .order('created_at', { ascending: true })
+      .rpc('get_group_members_with_profiles', { gid: groupId })
     if (error) throw error
-    return data.map((m: Record<string, unknown>) => ({ ...m, profile: m.profile })) as GroupMember[]
+    if (!data || data.length === 0) return []
+
+    return data.map((row: Record<string, unknown>) => ({
+      id: row.id,
+      group_id: row.group_id,
+      user_id: row.user_id,
+      role: row.role,
+      invitation_status: row.invitation_status,
+      invited_by: row.invited_by,
+      invited_email: row.invited_email,
+      joined_at: row.joined_at,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      profile: row.profile_id ? {
+        id: row.profile_id,
+        email: row.profile_email,
+        full_name: row.profile_full_name,
+        avatar_url: row.profile_avatar_url,
+      } : null,
+    })) as GroupMember[]
   },
 
   async inviteMember(groupId: string, email: string, invitedBy: string): Promise<void> {

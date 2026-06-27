@@ -19,6 +19,9 @@ DROP FUNCTION IF EXISTS get_user_group_ids() CASCADE;
 DROP FUNCTION IF EXISTS get_user_admin_group_ids() CASCADE;
 DROP FUNCTION IF EXISTS get_group_by_invite_token(UUID) CASCADE;
 DROP FUNCTION IF EXISTS get_visible_profile_ids() CASCADE;
+DROP FUNCTION IF EXISTS get_group_members_with_profiles(UUID) CASCADE;
+DROP FUNCTION IF EXISTS add_group_creator_as_owner() CASCADE;
+DROP TRIGGER IF EXISTS on_group_created ON groups;
 
 -- ============================================================
 -- Tables
@@ -250,6 +253,52 @@ AS $$
   JOIN public.group_members gm2 ON gm1.group_id = gm2.group_id
   WHERE gm1.user_id = auth.uid() AND gm1.invitation_status = 'accepted'
     AND gm2.invitation_status = 'accepted';
+$$;
+
+-- Auto-add group creator to group_members on group creation
+CREATE OR REPLACE FUNCTION add_group_creator_as_owner()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.group_members (group_id, user_id, role, invitation_status, joined_at)
+  VALUES (NEW.id, NEW.created_by, 'owner', 'accepted', NOW())
+  ON CONFLICT (group_id, user_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE TRIGGER on_group_created
+  AFTER INSERT ON groups
+  FOR EACH ROW EXECUTE FUNCTION add_group_creator_as_owner();
+
+-- Returns all group members with profiles (SECURITY DEFINER bypasses RLS complexity)
+CREATE OR REPLACE FUNCTION get_group_members_with_profiles(gid UUID)
+RETURNS TABLE (
+  id UUID, group_id UUID, user_id UUID, role TEXT, invitation_status TEXT,
+  invited_by UUID, invited_email TEXT, joined_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ,
+  profile_id UUID, profile_email TEXT, profile_full_name TEXT, profile_avatar_url TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.group_members
+    WHERE group_id = gid AND user_id = auth.uid() AND invitation_status = 'accepted'
+  ) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    gm.id, gm.group_id, gm.user_id, gm.role, gm.invitation_status,
+    gm.invited_by, gm.invited_email, gm.joined_at, gm.created_at, gm.updated_at,
+    p.id, p.email, p.full_name, p.avatar_url
+  FROM public.group_members gm
+  LEFT JOIN public.profiles p ON p.id = gm.user_id
+  WHERE gm.group_id = gid;
+END;
 $$;
 
 -- Used by the invite page to look up a group by token without exposing all groups
