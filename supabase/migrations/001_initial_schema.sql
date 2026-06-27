@@ -284,8 +284,8 @@ SET search_path = public
 AS $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM public.group_members
-    WHERE group_id = gid AND user_id = auth.uid() AND invitation_status = 'accepted'
+    SELECT 1 FROM public.group_members chk
+    WHERE chk.group_id = gid AND chk.user_id = auth.uid() AND chk.invitation_status = 'accepted'
   ) THEN
     RETURN;
   END IF;

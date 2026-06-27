@@ -32,11 +32,13 @@ export function GroupDetailPage() {
     enabled: !!groupId,
   })
 
-  const { data: members = [] } = useQuery({
+  const { data: members = [], error: membersError } = useQuery({
     queryKey: ['group-members', groupId],
     queryFn: () => groupService.getMembers(groupId!),
     enabled: !!groupId,
   })
+
+  if (membersError) console.error('Members query error:', membersError)
 
   const inviteMutation = useMutation({
     mutationFn: () => groupService.inviteMember(groupId!, inviteEmail, user!.id),
