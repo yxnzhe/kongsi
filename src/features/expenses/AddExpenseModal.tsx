@@ -7,7 +7,7 @@ import { Button, Input, Select, TextArea, Modal, Avatar } from '@/components/ui'
 import { expenseService } from '@/services'
 import { useAuthStore } from '@/stores'
 import { cn } from '@/lib/utils'
-import type { Group, GroupMember, SplitMethod } from '@/types'
+import type { Expense, Group, GroupMember, SplitMethod } from '@/types'
 
 interface AddExpenseModalProps {
   isOpen: boolean
@@ -15,6 +15,7 @@ interface AddExpenseModalProps {
   groupId: string
   group: Group
   members: GroupMember[]
+  expense?: Expense | null
 }
 
 const expenseSchema = z.object({
@@ -30,7 +31,7 @@ const expenseSchema = z.object({
 
 type ExpenseFormData = z.infer<typeof expenseSchema>
 
-export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: AddExpenseModalProps) {
+export function AddExpenseModal({ isOpen, onClose, groupId, group, members, expense }: AddExpenseModalProps) {
   const { user } = useAuthStore()
   const queryClient = useQueryClient()
   const [splitAmounts, setSplitAmounts] = useState<Record<string, number>>({})
@@ -38,6 +39,7 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
   const [splitShares, setSplitShares] = useState<Record<string, number>>({})
   const [excludedMembers, setExcludedMembers] = useState<Set<string>>(new Set())
 
+  const isEditing = !!expense
   const acceptedMembers = members.filter((m) => m.invitation_status === 'accepted' && m.user_id)
 
   const { data: categories = [] } = useQuery({
@@ -55,11 +57,54 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
     },
   })
 
+  // When opening for edit, populate form with existing expense data
+  useEffect(() => {
+    if (isOpen && expense) {
+      reset({
+        title: expense.title,
+        amount: expense.amount,
+        category_id: expense.category_id || '',
+        expense_date: expense.expense_date,
+        paid_by: expense.paid_by,
+        split_method: expense.split_method,
+        description: expense.description || '',
+        notes: expense.notes || '',
+      })
+
+      // Populate split values from existing splits
+      if (expense.splits) {
+        const includedUserIds = new Set(expense.splits.map((s) => s.user_id))
+        const allMemberIds = acceptedMembers.map((m) => m.user_id!)
+        setExcludedMembers(new Set(allMemberIds.filter((id) => !includedUserIds.has(id))))
+
+        const amounts: Record<string, number> = {}
+        const percentages: Record<string, number> = {}
+        const shares: Record<string, number> = {}
+        expense.splits.forEach((s) => {
+          amounts[s.user_id] = s.amount
+          percentages[s.user_id] = s.percentage ?? 0
+          shares[s.user_id] = s.shares ?? 1
+        })
+        setSplitAmounts(amounts)
+        setSplitPercentages(percentages)
+        setSplitShares(shares)
+      }
+    } else if (isOpen && !expense) {
+      reset({
+        expense_date: new Date().toISOString().split('T')[0],
+        paid_by: user?.id || '',
+        split_method: 'equal',
+      })
+      setExcludedMembers(new Set())
+    }
+  }, [isOpen, expense?.id])
+
   const amount = watch('amount')
   const splitMethod = watch('split_method') as SplitMethod
 
-  // Initialize split values when members change
+  // Auto-recalculate splits when amount/method/exclusions change (only for non-edit or when user changes method)
   useEffect(() => {
+    if (isEditing && splitMethod === expense?.split_method) return
     const memberIds = acceptedMembers.map((m) => m.user_id!).filter((id) => !excludedMembers.has(id))
     const equalAmount = amount && memberIds.length > 0 ? Math.round((amount / memberIds.length) * 100) / 100 : 0
     const equalPercentage = memberIds.length > 0 ? Math.round((100 / memberIds.length) * 100) / 100 : 0
@@ -79,29 +124,50 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
     if (splitMethod === 'shares') setSplitShares(shares)
   }, [amount, splitMethod, excludedMembers, acceptedMembers.length])
 
-  const createMutation = useMutation({
-    mutationFn: async (data: ExpenseFormData) => {
-      const memberIds = acceptedMembers.map((m) => m.user_id!).filter((id) => !excludedMembers.has(id))
-      let splits: Array<{ user_id: string; amount: number; percentage?: number; shares?: number }> = []
+  const buildSplits = (data: ExpenseFormData) => {
+    const memberIds = acceptedMembers.map((m) => m.user_id!).filter((id) => !excludedMembers.has(id))
+    let splits: Array<{ user_id: string; amount: number; percentage?: number; shares?: number }> = []
 
-      if (data.split_method === 'equal') {
-        const splitAmount = Math.round((data.amount / memberIds.length) * 100) / 100
-        splits = memberIds.map((id) => ({ user_id: id, amount: splitAmount }))
-      } else if (data.split_method === 'custom') {
-        splits = memberIds.map((id) => ({ user_id: id, amount: splitAmounts[id] || 0 }))
-      } else if (data.split_method === 'percentage') {
-        splits = memberIds.map((id) => ({
-          user_id: id,
-          amount: Math.round((data.amount * (splitPercentages[id] || 0) / 100) * 100) / 100,
-          percentage: splitPercentages[id] || 0,
-        }))
-      } else if (data.split_method === 'shares') {
-        const totalShares = memberIds.reduce((sum, id) => sum + (splitShares[id] || 0), 0)
-        splits = memberIds.map((id) => ({
-          user_id: id,
-          amount: totalShares > 0 ? Math.round((data.amount * (splitShares[id] || 0) / totalShares) * 100) / 100 : 0,
-          shares: splitShares[id] || 0,
-        }))
+    if (data.split_method === 'equal') {
+      const splitAmount = Math.round((data.amount / memberIds.length) * 100) / 100
+      splits = memberIds.map((id) => ({ user_id: id, amount: splitAmount }))
+    } else if (data.split_method === 'custom') {
+      splits = memberIds.map((id) => ({ user_id: id, amount: splitAmounts[id] || 0 }))
+    } else if (data.split_method === 'percentage') {
+      splits = memberIds.map((id) => ({
+        user_id: id,
+        amount: Math.round((data.amount * (splitPercentages[id] || 0) / 100) * 100) / 100,
+        percentage: splitPercentages[id] || 0,
+      }))
+    } else if (data.split_method === 'shares') {
+      const totalShares = memberIds.reduce((sum, id) => sum + (splitShares[id] || 0), 0)
+      splits = memberIds.map((id) => ({
+        user_id: id,
+        amount: totalShares > 0 ? Math.round((data.amount * (splitShares[id] || 0) / totalShares) * 100) / 100 : 0,
+        shares: splitShares[id] || 0,
+      }))
+    }
+
+    return splits
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: ExpenseFormData) => {
+      const splits = buildSplits(data)
+
+      if (isEditing) {
+        return expenseService.updateExpense(expense.id, {
+          title: data.title,
+          amount: data.amount,
+          currency: group.currency,
+          category_id: data.category_id || undefined,
+          expense_date: data.expense_date,
+          paid_by: data.paid_by,
+          split_method: data.split_method,
+          description: data.description,
+          notes: data.notes,
+          splits,
+        }, user!.id)
       }
 
       return expenseService.createExpense({
@@ -123,7 +189,6 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
       queryClient.invalidateQueries({ queryKey: ['group-balances', groupId] })
       queryClient.invalidateQueries({ queryKey: ['recent-expenses'] })
       onClose()
-      reset()
     },
   })
 
@@ -156,8 +221,8 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
   const activeMemberIds = acceptedMembers.map((m) => m.user_id!).filter((id) => !excludedMembers.has(id))
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Add Expense" size="lg">
-      <form onSubmit={handleSubmit((data: ExpenseFormData) => createMutation.mutateAsync(data))} className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+    <Modal isOpen={isOpen} onClose={onClose} title={isEditing ? 'Edit Expense' : 'Add Expense'} size="lg">
+      <form onSubmit={handleSubmit((data: ExpenseFormData) => saveMutation.mutateAsync(data))} className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input id="title" label="Title" placeholder="e.g. Dinner" error={errors.title?.message} {...register('title')} />
           <Input id="amount" label="Amount" type="number" step="0.01" placeholder="0.00" error={errors.amount?.message} {...register('amount', { valueAsNumber: true })} />
@@ -192,9 +257,7 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
                   )}
                   {!isExcluded && splitMethod === 'custom' && (
                     <input
-                      type="number"
-                      step="0.01"
-                      className="w-28 rounded border border-gray-300 px-2 py-1 text-sm"
+                      type="number" step="0.01" className="w-24 rounded-lg border border-gray-200 px-2 py-1 text-right text-sm"
                       value={splitAmounts[member.user_id!] || ''}
                       onChange={(e) => setSplitAmounts((prev) => ({ ...prev, [member.user_id!]: Number(e.target.value) }))}
                     />
@@ -202,25 +265,20 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
                   {!isExcluded && splitMethod === 'percentage' && (
                     <div className="flex items-center gap-1">
                       <input
-                        type="number"
-                        step="0.01"
-                        className="w-20 rounded border border-gray-300 px-2 py-1 text-sm"
+                        type="number" step="0.01" className="w-20 rounded-lg border border-gray-200 px-2 py-1 text-right text-sm"
                         value={splitPercentages[member.user_id!] || ''}
                         onChange={(e) => setSplitPercentages((prev) => ({ ...prev, [member.user_id!]: Number(e.target.value) }))}
                       />
-                      <span className="text-sm text-gray-500">%</span>
+                      <span className="text-xs text-gray-400">%</span>
                     </div>
                   )}
                   {!isExcluded && splitMethod === 'shares' && (
                     <input
-                      type="number"
-                      min="0"
-                      className="w-20 rounded border border-gray-300 px-2 py-1 text-sm"
+                      type="number" step="1" className="w-20 rounded-lg border border-gray-200 px-2 py-1 text-right text-sm"
                       value={splitShares[member.user_id!] || ''}
                       onChange={(e) => setSplitShares((prev) => ({ ...prev, [member.user_id!]: Number(e.target.value) }))}
                     />
                   )}
-                  {isExcluded && <span className="text-xs text-gray-400">Excluded</span>}
                 </div>
               )
             })}
@@ -228,12 +286,13 @@ export function AddExpenseModal({ isOpen, onClose, groupId, group, members }: Ad
           <p className="mt-2 text-xs text-gray-400">Click on an avatar to exclude/include a member</p>
         </div>
 
-        <TextArea id="description" label="Description" placeholder="Optional description" {...register('description')} />
-        <TextArea id="notes" label="Notes" placeholder="Optional notes" rows={2} {...register('notes')} />
+        <TextArea id="notes" label="Notes" placeholder="Optional notes..." rows={2} {...register('notes')} />
 
         <div className="flex justify-end gap-3 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="submit" isLoading={isSubmitting || createMutation.isPending}>Add Expense</Button>
+          <Button type="submit" isLoading={isSubmitting || saveMutation.isPending}>
+            {isEditing ? 'Save Changes' : 'Add Expense'}
+          </Button>
         </div>
       </form>
     </Modal>
