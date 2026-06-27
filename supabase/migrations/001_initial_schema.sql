@@ -274,6 +274,7 @@ CREATE POLICY "profiles_insert" ON profiles FOR INSERT WITH CHECK (id = auth.uid
 -- Groups policies
 CREATE POLICY "groups_select" ON groups FOR SELECT USING (
   invite_token IS NOT NULL OR
+  created_by = auth.uid() OR
   id IN (SELECT get_user_group_ids())
 );
 CREATE POLICY "groups_insert" ON groups FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
