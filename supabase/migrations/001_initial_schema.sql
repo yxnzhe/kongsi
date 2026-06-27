@@ -18,6 +18,7 @@ DROP FUNCTION IF EXISTS update_updated_at_column() CASCADE;
 DROP FUNCTION IF EXISTS get_user_group_ids() CASCADE;
 DROP FUNCTION IF EXISTS get_user_admin_group_ids() CASCADE;
 DROP FUNCTION IF EXISTS get_group_by_invite_token(UUID) CASCADE;
+DROP FUNCTION IF EXISTS get_visible_profile_ids() CASCADE;
 
 -- ============================================================
 -- Tables
@@ -236,6 +237,21 @@ AS $$
   WHERE user_id = auth.uid() AND role IN ('owner', 'admin') AND invitation_status = 'accepted'
 $$;
 
+-- Returns all profile IDs that are co-members in any of the current user's groups
+CREATE OR REPLACE FUNCTION get_visible_profile_ids()
+RETURNS SETOF UUID
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public
+AS $$
+  SELECT DISTINCT gm2.user_id
+  FROM public.group_members gm1
+  JOIN public.group_members gm2 ON gm1.group_id = gm2.group_id
+  WHERE gm1.user_id = auth.uid() AND gm1.invitation_status = 'accepted'
+    AND gm2.invitation_status = 'accepted';
+$$;
+
 -- Used by the invite page to look up a group by token without exposing all groups
 CREATE OR REPLACE FUNCTION get_group_by_invite_token(token UUID)
 RETURNS SETOF groups
@@ -274,11 +290,7 @@ END $$;
 -- Profiles policies
 CREATE POLICY "profiles_select" ON profiles FOR SELECT USING (
   id = auth.uid() OR
-  id IN (
-    SELECT gm2.user_id FROM group_members gm1
-    JOIN group_members gm2 ON gm1.group_id = gm2.group_id
-    WHERE gm1.user_id = auth.uid() AND gm1.invitation_status = 'accepted'
-  )
+  id IN (SELECT get_visible_profile_ids())
 );
 CREATE POLICY "profiles_update" ON profiles FOR UPDATE USING (id = auth.uid());
 CREATE POLICY "profiles_insert" ON profiles FOR INSERT WITH CHECK (id = auth.uid());
